@@ -1,0 +1,162 @@
+import fs from 'fs';
+import path from 'path';
+import pool from './src/config/database';
+
+// Sample book content for different formats
+const sampleBooks = [
+  {
+    title: "The Garden of Dreams",
+    author: "Anonymous",
+    description: "A beautiful tale about imagination and creativity",
+    language: 'english',
+    genre: 'Fiction',
+    published_year: 2023,
+    format: 'txt',
+    content: `The Garden of Dreams
+
+Chapter 1: The Beginning
+
+In a quiet village nestled between rolling hills, there lived a young girl named Lily who possessed an extraordinary gift - the ability to bring dreams to life through her words.
+
+Every morning, Lily would wake up before sunrise and walk to the old garden behind her cottage. It was there, surrounded by roses and lavender, that her imagination would take flight.
+
+Today was special. Today, she would write her greatest story yet.
+
+Chapter 2: The Magic Words
+
+As Lily sat on her favorite wooden bench, pen in hand, she began to write:
+
+"Once upon a time, in a garden where flowers bloomed in colors never before seen by human eyes, there lived a butterfly whose wings held the secrets of the universe..."
+
+The words flowed from her heart onto the page, each sentence more magical than the last. She wrote about fairies who danced on moonbeams, trees that whispered ancient wisdom, and a fountain that granted one wish per year to those pure of heart.
+
+Chapter 3: The Dream Takes Flight
+
+As Lily wrote the final words, something extraordinary happened. The garden around her began to shimmer and change. The flowers took on new colors - blues and purples that seemed to glow from within. A small butterfly with rainbow wings landed on her page, its antennae twitching with curiosity.
+
+Lily looked up and gasped. Her story was coming to life.
+
+The End
+
+This story reminds us that the power of imagination can transform the ordinary into the extraordinary, and that dreams, when written with heart, have the power to become reality.`
+  },
+  {
+    title: "கனவுத் தோட்டம்",
+    author: "அனானிமஸ்",
+    description: "கற்பனை மற்றும் படைப்பாற்றல் பற்றிய ஒரு அழகான கதை",
+    language: 'tamil',
+    genre: 'புதினம்',
+    published_year: 2023,
+    format: 'txt',
+    content: `கனவுத் தோட்டம்
+
+அத்தியாயம் 1: தொடக்கம்
+
+மென்மையான மலைகளுக்கு இடையே அமைந்த அமைதியான கிராமத்தில், லில்லி என்ற ஒரு இளம் பெண் வாழ்ந்தாள். அவளுக்கு ஒரு விசேஷமான பரிசு இருந்தது - வார்த்தைகள் மூலம் கனவுகளை உயிர்ப்பிப்பதற்கான திறமை.
+
+ஒவ்வொரு காலையும், லில்லி சூரிய உதயத்திற்கு முன்பே எழுந்து, தனது குடிசைக்கு பின்னால் இருந்த பழைய தோட்டத்திற்கு நடந்து செல்வாள். ரோஜாக்கள் மற்றும் லவண்டரால் சூழப்பட்ட, அங்குதான் அவளது கற்பனை பறக்கத் தொடங்கும்.
+
+இன்று சிறப்பு. இன்று, அவள் தனது மிகப்பெரிய கதையை எழுதுவாள்.
+
+அத்தியாயம் 2: மந்திர வார்த்தைகள்
+
+லில்லி தனது விருப்பமான மர நஞ்சையில் அமர்ந்து, பேனாவை கையில் எடுத்து, எழுதத் தொடங்கினாள்:
+
+"ஒரு காலத்தில், மனித கண்களால் இதுவரை காணப்படாத நிறங்களில் மலர்ந்த மலர்களுடன் கூடிய ஒரு தோட்டத்தில், அதன் இறக்கைகளில் பிரபஞ்சத்தின் ரகசியங்கள் இருந்த ஒரு பட்டாம்பூச்சி வாழ்ந்தது..."
+
+வார்த்தைகள் அவளது இதயத்திலிருந்து பக்கத்திற்கு பாய்ந்தன, ஒவ்வொரு வாக்கியமும் அதற்கு முன்பை விட மந்திரமாக இருந்தது. நிலவொளி மீது நடனமாடிய பேரிக்காள்கள், பழைய ஞானத்தை புலம்பிய மரங்கள், மற்றும் தூய இதயம் கொண்டவர்களுக்கு ஆண்டுக்கு ஒரு விருப்பத்தை வழங்கும் ஒரு ஊற்று பற்றி அவள் எழுதினாள்.
+
+முடிவு
+
+இந்த கதை எங்களுக்கு நினைவூட்டுகிறது, கற்பனையின் சக்தி சாதாரணத்தை விசித்திரமாக மாற்றும், மற்றும் இதயத்துடன் எழுதப்பட்ட கனவுகள் யதார்த்தாக மாறும் சக்தி கொண்டிருக்கின்றன என்பதை.`
+  },
+  {
+    title: "सपनों का बाग",
+    author: "अज्ञात",
+    description: "कल्पना और रचनात्मकता के बारे में एक सुंदर कहानी",
+    language: 'hindi',
+    genre: 'काल्पनिक',
+    published_year: 2023,
+    format: 'txt',
+    content: `सपनों का बाग
+
+अध्याय 1: शुरुआत
+
+धीरे-धीरे ढलानों के बीच स्थित एक शांत गांव में, एक युवा लड़की लिली रहती थी, जिसके पास एक असाधारण उपहार था - अपने शब्दों के माध्यम से सपनों को जीवंत करने की क्षमता।
+
+हर सुबह, लिली सूर्योदय से पहले उठती थी और अपनी कॉटेज के पीछे पुराने बाग में चली जाती थी। वहीं, गुलाब और लैवेंडर से घिरी हुई, उसकी कल्पना उड़ान भरती थी।
+
+आज खास था। आज, वह अपनी सबसे बड़ी कहानी लिखेगी।
+
+अध्याय 2: जादुई शब्द
+
+जैसे ही लिली अपनी पसंदीदा लकड़ी की बेंच पर बैठी, कलम हाथ में लेकर, लिखना शुरू किया:
+
+"एक समय की बात है, एक बाग में जहाँ फूल उन रंगों में खिलते थे जो मानवीय आँखों ने पहले कभी नहीं देखे थे, वहाँ एक तितली रहती थी जिसके पंखों में ब्रह्मांड के रहस्य थे..."
+
+शब्द उसके दिल से पन्ने पर बहते थे, हर वाक्य पिछले से ज़्यादा जादुई था। उसने चाँद की किरणों पर नाचने वाले परियों, प्राचीन ज्ञान फुसफुसाने वाले पेड़ों, और एक ऐसे फव्वारे के बारे में लिखा जो साल में एक बार उन लोगों को एक इच्छा देता था जिनका दिल साफ था।
+
+निष्कर्ष
+
+यह कहानी हमें याद दिलाती है कि कल्पना की शक्ति साधारण को असाधारण में बदल सकती है, और कि सपने, जब दिल से लिखे जाते हैं, तो वास्तविकता बनने की शक्ति रखते हैं।`
+  }
+];
+
+async function createSampleBooks() {
+  try {
+    console.log('🔄 Creating sample books in different formats...');
+
+    // Get a valid user ID (admin user)
+    const userResult = await pool.query('SELECT id FROM users WHERE email = $1', ['admin@ogon.com']);
+    const adminUserId = userResult.rows[0]?.id;
+
+    if (!adminUserId) {
+      throw new Error('Admin user not found');
+    }
+
+    for (const book of sampleBooks) {
+      const fileName = `${book.title.replace(/\s+/g, '-').toLowerCase()}-${Date.now()}.${book.format}`;
+      const filePath = path.join(__dirname, 'public', 'books', fileName);
+
+      // Ensure books directory exists
+      const booksDir = path.join(__dirname, 'public', 'books');
+      if (!fs.existsSync(booksDir)) {
+        fs.mkdirSync(booksDir, { recursive: true });
+      }
+
+      // Write the book file
+      fs.writeFileSync(filePath, book.content, 'utf8');
+
+      // Insert into database
+      const result = await pool.query(
+        `INSERT INTO books (
+          title, author, description, cover_image_url, pdf_url,
+          language, genre, published_year, created_by
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        RETURNING *`,
+        [
+          book.title,
+          book.author,
+          book.description,
+          `https://images.pexels.com/photos/3184418/pexels-photo-3184418.jpeg?auto=compress&cs=tinysrgb&w=300&h=400&fit=crop`,
+          `/books/${fileName}`,
+          book.language,
+          book.genre,
+          book.published_year,
+          adminUserId
+        ]
+      );
+
+      console.log(`✅ Created "${book.title}" (${book.format.toUpperCase()}) - ID: ${result.rows[0].id}`);
+    }
+
+    console.log('🎉 All sample books created successfully!');
+
+  } catch (error) {
+    console.error('❌ Error creating sample books:', error);
+  } finally {
+    await pool.end();
+  }
+}
+
+createSampleBooks();

@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin RSVP Panel Debugger</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .card {
+            background: white;
+            padding: 20px;
+            margin: 10px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h2 {
+            color: #ff6600;
+            margin-top: 0;
+        }
+        button {
+            background: #ff6600;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #ff8533;
+        }
+        pre {
+            background: #f9f9f9;
+            padding: 15px;
+            border-radius: 4px;
+            overflow-x: auto;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .success {
+            color: green;
+            font-weight: bold;
+        }
+        .error {
+            color: red;
+            font-weight: bold;
+        }
+        input {
+            width: 100%;
+            padding: 8px;
+            margin: 5px 0;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        .status {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        .pending { background: #fff3cd; color: #856404; }
+        .approved { background: #d4edda; color: #155724; }
+        .rejected { background: #f8d7da; color: #721c24; }
+    </style>
+</head>
+<body>
+    <h1>🔍 Admin RSVP Panel Debugger</h1>
+
+    <div class="card">
+        <h2>Step 1: Login and Get Token</h2>
+        <p>First, login to get an admin token</p>
+        <input type="email" id="email" placeholder="Email (e.g., admin@ogon.com)" value="admin@ogon.com">
+        <input type="password" id="password" placeholder="Password (e.g., admin123)" value="admin123">
+        <button onclick="login()">Login</button>
+        <div id="loginResult"></div>
+    </div>
+
+    <div class="card">
+        <h2>Step 2: Check Current Token in LocalStorage</h2>
+        <button onclick="checkLocalStorage()">Check LocalStorage</button>
+        <div id="storageResult"></div>
+    </div>
+
+    <div class="card">
+        <h2>Step 3: Test Fetch RSVPs</h2>
+        <button onclick="fetchRsvps()">Fetch RSVPs from API</button>
+        <div id="rsvpResult"></div>
+    </div>
+
+    <div class="card">
+        <h2>Step 4: Test Fetch Statistics</h2>
+        <button onclick="fetchStatistics()">Fetch Statistics</button>
+        <div id="statsResult"></div>
+    </div>
+
+    <div class="card">
+        <h2>Step 5: Test with Manual Token</h2>
+        <input type="text" id="manualToken" placeholder="Paste JWT token here">
+        <button onclick="testWithManualToken()">Test with Manual Token</button>
+        <div id="manualResult"></div>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:3001/api';
+
+        async function login() {
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+            const resultDiv = document.getElementById('loginResult');
+
+            try {
+                resultDiv.innerHTML = '<p>Logging in...</p>';
+
+                const response = await fetch(`${API_BASE}/auth/login`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email, password })
+                });
+
+                const data = await response.json();
+
+                if (response.ok && data.token) {
+                    // Store as the admin panel does
+                    localStorage.setItem('authToken', JSON.stringify({ token: data.token }));
+
+                    resultDiv.innerHTML = `
+                        <p class="success">✓ Login successful!</p>
+                        <p><strong>User:</strong> ${data.user.first_name} ${data.user.last_name}</p>
+                        <p><strong>Role:</strong> ${data.user.role}</p>
+                        <p><strong>Email:</strong> ${data.user.email}</p>
+                        <p><strong>Token stored in localStorage</strong></p>
+                    `;
+                } else {
+                    resultDiv.innerHTML = `<p class="error">✗ Login failed: ${data.message || 'Unknown error'}</p>`;
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `<p class="error">✗ Error: ${error.message}</p>`;
+            }
+        }
+
+        function checkLocalStorage() {
+            const resultDiv = document.getElementById('storageResult');
+
+            const authToken = localStorage.getItem('authToken');
+            const token = localStorage.getItem('token');
+
+            let html = '<h3>LocalStorage Contents:</h3>';
+
+            if (authToken) {
+                html += `<p><strong>authToken found:</strong></p><pre>${authToken}</pre>`;
+                try {
+                    const parsed = JSON.parse(authToken);
+                    html += `<p><strong>Parsed authToken:</strong></p><pre>${JSON.stringify(parsed, null, 2)}</pre>`;
+                    if (parsed.token) {
+                        html += `<p class="success">✓ Token exists in authToken.token</p>`;
+                    }
+                } catch (e) {
+                    html += `<p class="error">✗ Failed to parse authToken as JSON: ${e.message}</p>`;
+                }
+            } else {
+                html += `<p class="error">✗ No authToken found</p>`;
+            }
+
+            if (token) {
+                html += `<p><strong>Plain token found:</strong></p><pre>${token}</pre>`;
+            } else {
+                html += `<p>No plain 'token' in localStorage</p>`;
+            }
+
+            resultDiv.innerHTML = html;
+        }
+
+        function getToken() {
+            // Replicate the exact logic from EventRsvps.tsx
+            const authToken = localStorage.getItem('authToken');
+            if (authToken) {
+                try {
+                    const tokenData = JSON.parse(authToken);
+                    return tokenData.token;
+                } catch (e) {
+                    console.error('Failed to parse authToken:', e);
+                    return null;
+                }
+            }
+            return localStorage.getItem('token');
+        }
+
+        async function fetchRsvps() {
+            const resultDiv = document.getElementById('rsvpResult');
+            const token = getToken();
+
+            if (!token) {
+                resultDiv.innerHTML = '<p class="error">✗ No token found. Please login first.</p>';
+                return;
+            }
+
+            try {
+                resultDiv.innerHTML = '<p>Fetching RSVPs...</p>';
+
+                const response = await fetch(`${API_BASE}/admin/rsvp?page=1&limit=10`, {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+
+                const data = await response.json();
+
+                if (response.ok && data.success) {
+                    let html = `<p class="success">✓ Fetched ${data.data.length} RSVPs</p>`;
+                    html += `<p><strong>Total:</strong> ${data.pagination.totalCount} | <strong>Pages:</strong> ${data.pagination.totalPages}</p>`;
+
+                    if (data.data.length > 0) {
+                        html += '<h3>RSVPs:</h3>';
+                        data.data.forEach(rsvp => {
+                            html += `
+                                <div style="border: 1px solid #ddd; padding: 10px; margin: 10px 0; border-radius: 4px;">
+                                    <p><strong>${rsvp.reference_number}</strong> - ${rsvp.full_name}</p>
+                                    <p><strong>Event:</strong> ${rsvp.event_name}</p>
+                                    <p><strong>Members:</strong> ${rsvp.number_of_members}</p>
+                                    <p><strong>Status:</strong> <span class="status ${rsvp.status}">${rsvp.status.toUpperCase()}</span></p>
+                                    <p><strong>Email:</strong> ${rsvp.email}</p>
+                                    <p><strong>Phone:</strong> ${rsvp.contact_number}</p>
+                                </div>
+                            `;
+                        });
+                    }
+
+                    resultDiv.innerHTML = html;
+                } else {
+                    resultDiv.innerHTML = `<p class="error">✗ API Error: ${data.message || 'Failed to fetch RSVPs'}</p><pre>${JSON.stringify(data, null, 2)}</pre>`;
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `<p class="error">✗ Error: ${error.message}</p>`;
+            }
+        }
+
+        async function fetchStatistics() {
+            const resultDiv = document.getElementById('statsResult');
+            const token = getToken();
+
+            if (!token) {
+                resultDiv.innerHTML = '<p class="error">✗ No token found. Please login first.</p>';
+                return;
+            }
+
+            try {
+                resultDiv.innerHTML = '<p>Fetching statistics...</p>';
+
+                const response = await fetch(`${API_BASE}/admin/rsvp/statistics`, {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+
+                const data = await response.json();
+
+                if (response.ok && data.success) {
+                    let html = '<p class="success">✓ Statistics fetched successfully</p>';
+                    html += '<h3>Event Statistics:</h3>';
+
+                    data.data.forEach(stat => {
+                        html += `
+                            <div style="border: 1px solid #ddd; padding: 15px; margin: 10px 0; border-radius: 4px; background: #fafafa;">
+                                <h4>${stat.event_name}</h4>
+                                <p><strong>Date:</strong> ${new Date(stat.event_date).toLocaleDateString()}</p>
+                                <p><strong>Total RSVPs:</strong> ${stat.total_rsvps}</p>
+                                <p><strong>Total Attendees:</strong> ${stat.total_attendees || 0}</p>
+                                <p><strong>Pending:</strong> ${stat.pending_count} | <strong>Approved:</strong> ${stat.approved_count} | <strong>Rejected:</strong> ${stat.rejected_count}</p>
+                            </div>
+                        `;
+                    });
+
+                    resultDiv.innerHTML = html;
+                } else {
+                    resultDiv.innerHTML = `<p class="error">✗ API Error: ${data.message || 'Failed to fetch statistics'}</p><pre>${JSON.stringify(data, null, 2)}</pre>`;
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `<p class="error">✗ Error: ${error.message}</p>`;
+            }
+        }
+
+        async function testWithManualToken() {
+            const resultDiv = document.getElementById('manualResult');
+            const token = document.getElementById('manualToken').value.trim();
+
+            if (!token) {
+                resultDiv.innerHTML = '<p class="error">✗ Please enter a token</p>';
+                return;
+            }
+
+            try {
+                resultDiv.innerHTML = '<p>Testing with manual token...</p>';
+
+                const response = await fetch(`${API_BASE}/admin/rsvp?page=1&limit=5`, {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+
+                const data = await response.json();
+
+                if (response.ok && data.success) {
+                    resultDiv.innerHTML = `<p class="success">✓ Manual token works! Fetched ${data.data.length} RSVPs</p><pre>${JSON.stringify(data, null, 2)}</pre>`;
+                } else {
+                    resultDiv.innerHTML = `<p class="error">✗ Manual token failed</p><pre>${JSON.stringify(data, null, 2)}</pre>`;
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `<p class="error">✗ Error: ${error.message}</p>`;
+            }
+        }
+
+        // Auto-check localStorage on page load
+        window.addEventListener('load', () => {
+            checkLocalStorage();
+        });
+    </script>
+</body>
+</html>

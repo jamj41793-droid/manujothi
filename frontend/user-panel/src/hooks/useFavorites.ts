@@ -1,0 +1,257 @@
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { favoritesApi } from '../services/api';
+import { MediaItem } from '../services/api';
+
+interface FavoriteStatus {
+  [key: string]: boolean; // Key: `${mediaType}-${mediaId}`
+}
+
+interface UseFavoritesReturn {
+  favorites: MediaItem[];
+  favoriteStatus: FavoriteStatus;
+  favoritesCount: number;
+  isLoading: boolean;
+  error: string | null;
+  fetchFavorites: () => Promise<void>;
+  toggleFavorite: (mediaType: 'book' | 'audio' | 'video', mediaId: string) => Promise<void>;
+  addFavorite: (mediaType: 'book' | 'audio' | 'video', mediaId: string) => Promise<void>;
+  removeFavorite: (mediaType: 'book' | 'audio' | 'video', mediaId: string) => Promise<void>;
+  isFavorited: (mediaType: 'book' | 'audio' | 'video', mediaId: string) => boolean;
+  refreshFavorites: () => Promise<void>;
+}
+
+export const useFavorites = (): UseFavoritesReturn => {
+  const [favorites, setFavorites] = useState<MediaItem[]>([]);
+  const [favoriteStatus, setFavoriteStatus] = useState<FavoriteStatus>({});
+  const [favoritesCount, setFavoritesCount] = useState<number>(0);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Helper function to generate the key for favorite status
+  const getFavoriteKey = useCallback((mediaType: 'book' | 'audio' | 'video', mediaId: string): string => {
+    return `${mediaType}-${mediaId}`;
+  }, []);
+
+  // Helper function to remove duplicates from favorites array
+  const deduplicateFavorites = useCallback((favoritesList: MediaItem[]): MediaItem[] => {
+    const uniqueItems = favoritesList.filter((item, index, self) =>
+      index === self.findIndex((t) =>
+        t.id === item.id &&
+        (item.audio_file_path ? 'audio' :
+          item.video_file_path || item.youtube_url ? 'video' : 'book') ===
+        (t.audio_file_path ? 'audio' :
+          t.video_file_path || t.youtube_url ? 'video' : 'book')
+      )
+    );
+
+    if (uniqueItems.length !== favoritesList.length) {
+      console.log(`🧹 Cleaned ${favoritesList.length - uniqueItems.length} duplicate favorites`);
+    }
+
+    return uniqueItems;
+  }, []);
+
+  // Fetch all favorites with duplicate prevention
+  const fetchFavorites = useCallback(async () => {
+    try {
+      setIsLoading(true);
+      setError(null);
+
+      const response = await favoritesApi.getAll();
+      const favoritesData = response.data.favorites;
+
+      // Remove any duplicates from the server response
+      const uniqueFavorites = deduplicateFavorites(favoritesData);
+
+      // Replace favorites list completely (don't merge)
+      setFavorites(uniqueFavorites);
+
+      // Create new favorite status mapping from scratch
+      const newFavoriteStatus: FavoriteStatus = {};
+      uniqueFavorites.forEach((item: MediaItem) => {
+        const key = getFavoriteKey(
+          item.audio_file_path ? 'audio' :
+            item.video_file_path || item.youtube_url ? 'video' : 'book',
+          item.id
+        );
+        newFavoriteStatus[key] = true;
+      });
+
+      // Replace favorite status mapping completely
+      setFavoriteStatus(newFavoriteStatus);
+
+      console.log(`✅ Fetched ${uniqueFavorites.length} unique favorites`);
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to fetch favorites');
+      console.error('Error fetching favorites:', err);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  // Fetch favorites count
+  const fetchFavoritesCount = useCallback(async () => {
+    try {
+      const response = await favoritesApi.getCount();
+      setFavoritesCount(response.data.count);
+    } catch (err: any) {
+      console.error('Error fetching favorites count:', err);
+    }
+  }, []);
+
+  // Track pending operations to prevent duplicates
+  const pendingOperations = useRef<Set<string>>(new Set());
+
+  // Toggle favorite status with race condition and duplicate protection
+  const toggleFavorite = useCallback(async (mediaType: 'book' | 'audio' | 'video', mediaId: string) => {
+    const key = getFavoriteKey(mediaType, mediaId);
+
+    // Prevent duplicate operations
+    if (pendingOperations.current.has(key)) {
+      console.log('Toggle operation already pending for:', key);
+      return;
+    }
+
+    pendingOperations.current.add(key);
+
+    try {
+      setError(null);
+
+      // Make API call
+      const response = await favoritesApi.toggle(mediaType, mediaId);
+      const { isFavorited } = response.data;
+
+      // Update favorites list based on actual server response
+      if (isFavorited) {
+        // Item was added to favorites - refresh entire list to ensure no duplicates
+        console.log('👍 Server confirmed: Adding to favorites, refreshing list...');
+        await fetchFavorites();
+
+        // Update status
+        setFavoriteStatus(prev => ({
+          ...prev,
+          [key]: true
+        }));
+
+        // Update count
+        setFavoritesCount(prev => prev + 1);
+      } else {
+        // Server confirmed removal - ensure our local state is correct
+        console.log('👎 Server confirmed: Removed from favorites');
+
+        // Update favorites list
+        setFavorites(prev => prev.filter(item => {
+          const itemMediaType = item.audio_file_path ? 'audio' :
+            (item.video_file_path || item.youtube_url) ? 'video' : 'book';
+          return !(item.id === mediaId && itemMediaType === mediaType);
+        }));
+
+        // Update status
+        setFavoriteStatus(prev => ({
+          ...prev,
+          [key]: false
+        }));
+
+        // Update count
+        setFavoritesCount(prev => Math.max(0, prev - 1));
+      }
+
+    } catch (err: any) {
+      // If there's an error, refresh favorites to ensure consistency
+      console.log('❌ Error toggling favorite, refreshing list...');
+      await fetchFavorites();
+      setError(err.response?.data?.error || 'Failed to toggle favorite');
+      console.error('Error toggling favorite:', err);
+    } finally {
+      pendingOperations.current.delete(key);
+    }
+  }, []);
+
+  // Add favorite
+  const addFavorite = useCallback(async (mediaType: 'book' | 'audio' | 'video', mediaId: string) => {
+    try {
+      setError(null);
+      await favoritesApi.add(mediaType, mediaId);
+
+      const key = getFavoriteKey(mediaType, mediaId);
+      setFavoriteStatus(prev => ({
+        ...prev,
+        [key]: true
+      }));
+
+      // Refresh favorites list to get complete item data
+      await fetchFavorites();
+      setFavoritesCount(prev => prev + 1);
+
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to add favorite');
+      console.error('Error adding favorite:', err);
+    }
+  }, []);
+
+  // Remove favorite
+  const removeFavorite = useCallback(async (mediaType: 'book' | 'audio' | 'video', mediaId: string) => {
+    try {
+      setError(null);
+      await favoritesApi.remove(mediaType, mediaId);
+
+      const key = getFavoriteKey(mediaType, mediaId);
+      setFavoriteStatus(prev => ({
+        ...prev,
+        [key]: false
+      }));
+
+      // Update favorites list
+      setFavorites(prev => prev.filter(item => !(item.id === mediaId &&
+        (mediaType === 'book' ? !item.audio_file_path && !item.video_file_path && !item.youtube_url :
+          mediaType === 'audio' ? item.audio_file_path :
+            item.video_file_path || item.youtube_url))));
+
+      setFavoritesCount(prev => prev - 1);
+
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to remove favorite');
+      console.error('Error removing favorite:', err);
+    }
+  }, []);
+
+  // Check if an item is favorited
+  const isFavorited = useCallback((mediaType: 'book' | 'audio' | 'video', mediaId: string): boolean => {
+    const key = getFavoriteKey(mediaType, mediaId);
+    return favoriteStatus[key] || false;
+  }, [favoriteStatus]);
+
+  // Refresh favorites (alias for fetchFavorites)
+  const refreshFavorites = useCallback(async () => {
+    await fetchFavorites();
+  }, []);
+
+  // Initialize favorites on mount
+  useEffect(() => {
+    // Check if user is authenticated before making API calls
+    const token = localStorage.getItem('authToken');
+    if (!token) {
+      // User not authenticated, skip favorites API calls
+      return;
+    }
+
+    fetchFavorites();
+    fetchFavoritesCount();
+  }, []);
+
+  return {
+    favorites,
+    favoriteStatus,
+    favoritesCount,
+    isLoading,
+    error,
+    fetchFavorites,
+    toggleFavorite,
+    addFavorite,
+    removeFavorite,
+    isFavorited,
+    refreshFavorites
+  };
+};
+
+export default useFavorites;
